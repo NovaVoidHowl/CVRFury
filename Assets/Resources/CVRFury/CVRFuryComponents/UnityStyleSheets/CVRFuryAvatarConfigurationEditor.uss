@@ -65,6 +65,22 @@
   padding-right: 8px;
 }
 
+#ConfigOptions .collider-toggle-row {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+#ConfigOptions .collider-toggle-row .switch-toggle {
+  margin-bottom: 0;
+}
+
+#ConfigOptions .collider-package-warning {
+  color: #ffb300;
+  margin-left: 6px;
+}
+
 #ConfigOptions .feature-toggles-section{
   padding-top: 6px;
   padding-bottom: 6px;

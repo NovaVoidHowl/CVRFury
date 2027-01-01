@@ -6,6 +6,7 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
 using UnityEditor.UIElements;
+using uk.novavoidhowl.dev.cvrfury.compiled.vrccolliders;
 using uk.novavoidhowl.dev.cvrfury.runtime;
 using uk.novavoidhowl.dev.cvrfury.packagecore;
 using static uk.novavoidhowl.dev.cvrfury.packagecore.CoreUtils;
@@ -202,23 +203,29 @@ namespace uk.novavoidhowl.dev.cvrfury.editor.components
         collidersSection.AddToClassList("disabled-section");
       }
 
+      // Query the shared converter without a source collider to check package availability for the avatar.
+      var availability = VRCPhysBoneColliderConversionActions.GetAvailability(null);
+
       AddColliderToggle(
         collidersSection,
         "Magica 1 Colliders",
         nameof(CVRFuryAvatarConfiguration.enableMagica1Colliders),
-        disableColliderSection
+        disableColliderSection,
+        availability.CanConvertMagicaCloth1
       );
       AddColliderToggle(
         collidersSection,
         "Magica 2 Colliders",
         nameof(CVRFuryAvatarConfiguration.enableMagica2Colliders),
-        disableColliderSection
+        disableColliderSection,
+        availability.CanConvertMagicaCloth2
       );
       AddColliderToggle(
         collidersSection,
         "Dynamic Bone Colliders",
         nameof(CVRFuryAvatarConfiguration.enableDynamicBoneColliders),
-        disableColliderSection
+        disableColliderSection,
+        availability.CanConvertDynamicBone
       );
 
       // Add the colliders section to the config options container
@@ -227,7 +234,13 @@ namespace uk.novavoidhowl.dev.cvrfury.editor.components
 #endregion // Colliders
     }
 
-    private void AddColliderToggle(VisualElement section, string label, string propertyName, bool sectionDisabled)
+    private void AddColliderToggle(
+      VisualElement section,
+      string label,
+      string propertyName,
+      bool sectionDisabled,
+      bool packageAvailable
+    )
     {
       var property = serializedObject.FindProperty(propertyName);
       var toggle = new SwitchToggle(label);
@@ -247,7 +260,26 @@ namespace uk.novavoidhowl.dev.cvrfury.editor.components
         });
       }
 
-      section.Add(toggle);
+      if (packageAvailable)
+      {
+        section.Add(toggle);
+      }
+      else
+      {
+        var row = new VisualElement();
+        row.AddToClassList("collider-toggle-row");
+        row.Add(toggle);
+
+        var warning = new Label("Package unavailable")
+        {
+          pickingMode = PickingMode.Position,
+          tooltip = "This collider type will not be added to the avatar when built."
+        };
+        warning.AddToClassList("collider-package-warning");
+        row.Add(warning);
+        section.Add(row);
+      }
+
       switchToggles[propertyName] = toggle;
     }
 
