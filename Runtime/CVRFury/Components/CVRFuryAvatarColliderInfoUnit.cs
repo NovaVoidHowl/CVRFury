@@ -50,11 +50,23 @@ namespace uk.novavoidhowl.dev.cvrfury.runtime
     public ColliderConfig collider_lowerArmL = new ColliderConfig { state = ColliderConfig.State.Disabled };
     public ColliderConfig collider_lowerArmR = new ColliderConfig { state = ColliderConfig.State.Disabled };
 
+    [Flags]
+    public enum ColliderTargets
+    {
+      None = 0,
+      DynamicBone = 1 << 0,
+      MagicaCloth1 = 1 << 1,
+      MagicaCloth2 = 1 << 2
+    }
+
     [System.Serializable]
     public struct ColliderConfig
     {
       public bool isMirrored;
       public State state;
+
+      // Older avatars and presets default to accepting every target enabled in Avatar Configuration.
+      public ColliderTargets excludedTargets;
       public Transform transform;
       public float radius;
       public float height;
