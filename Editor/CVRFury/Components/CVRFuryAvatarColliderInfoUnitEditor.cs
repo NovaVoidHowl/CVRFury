@@ -11,6 +11,8 @@ using UnityEditor.Animations;
 using uk.novavoidhowl.dev.cvrfury.runtime;
 using uk.novavoidhowl.dev.cvrfury.packagecore;
 using static uk.novavoidhowl.dev.cvrfury.packagecore.CoreUtils;
+using ColliderConfig = uk.novavoidhowl.dev.cvrfury.runtime.CVRFuryAvatarColliderInfoUnit.ColliderConfig;
+using ColliderTargets = uk.novavoidhowl.dev.cvrfury.runtime.CVRFuryAvatarColliderInfoUnit.ColliderTargets;
 using Constants = uk.novavoidhowl.dev.cvrfury.packagecore.Constants;
 
 namespace uk.novavoidhowl.dev.cvrfury.editor.components
@@ -18,11 +20,14 @@ namespace uk.novavoidhowl.dev.cvrfury.editor.components
   [CustomEditor(typeof(CVRFuryAvatarColliderInfoUnit))]
   public class CVRFuryAvatarColliderInfoUnitEditor : Editor
   {
+    private static readonly Color WarningColor = new Color(1, 0.7f, 0);
+
     private bool showColliders = false;
     private Button showCollidersButton;
     private Button saveConfigButton;
     private Button loadConfigButton;
     private VisualElement collidersConfigSection;
+    private SerializedObject avatarConfiguration;
     private Dictionary<string, Foldout> colliderFoldouts = new Dictionary<string, Foldout>();
     private Dictionary<string, string> mirrorPairs = new Dictionary<string, string>();
     private Dictionary<string, SwitchToggle> mirrorToggles = new Dictionary<string, SwitchToggle>();
@@ -65,6 +70,7 @@ namespace uk.novavoidhowl.dev.cvrfury.editor.components
     private class ColliderConfigData
     {
       public string state;
+      public ColliderTargets excludedTargets;
       public bool isMirrored;
       public float radius;
       public float height;
@@ -283,6 +289,9 @@ namespace uk.novavoidhowl.dev.cvrfury.editor.components
 
       // Check for 'CVR Avatar' component and update AvatarLinkContent
       var targetGameObject = ((CVRFuryAvatarColliderInfoUnit)target).gameObject;
+      var configuration = targetGameObject.GetComponent<CVRFuryAvatarConfiguration>();
+      avatarConfiguration = configuration != null ? new SerializedObject(configuration) : null;
+
       var avatarLinkContent = root.Q<Label>("AvatarLinkContent");
       if (targetGameObject.GetComponent("CVRAvatar") != null)
       {
@@ -309,6 +318,7 @@ namespace uk.novavoidhowl.dev.cvrfury.editor.components
 
       // Setup mirror pairs
       SetupMirrorPairs();
+      SyncAllMirroredColliderTypes();
 
       // Cache serialized properties for all colliders
       colliderProperties = new SerializedProperty[colliderNames.Length];
@@ -392,6 +402,7 @@ namespace uk.novavoidhowl.dev.cvrfury.editor.components
             && colliderConfig.transform == null
             && colliderConfig.radius <= 0
             && colliderConfig.height <= 0
+            && colliderConfig.excludedTargets == ColliderTargets.None
           )
           {
             continue;
@@ -400,6 +411,7 @@ namespace uk.novavoidhowl.dev.cvrfury.editor.components
           ColliderConfigData configData = new ColliderConfigData
           {
             state = colliderConfig.state.ToString(),
+            excludedTargets = colliderConfig.excludedTargets,
             isMirrored = colliderConfig.isMirrored,
             radius = colliderConfig.radius,
             height = colliderConfig.height,
@@ -497,6 +509,7 @@ namespace uk.novavoidhowl.dev.cvrfury.editor.components
             colliderConfig.state = state;
           }
 
+          colliderConfig.excludedTargets = configData.excludedTargets;
           colliderConfig.isMirrored = configData.isMirrored;
           colliderConfig.radius = configData.radius;
           colliderConfig.height = configData.height;
@@ -520,6 +533,7 @@ namespace uk.novavoidhowl.dev.cvrfury.editor.components
 
         // Update the serialized object and UI
         serializedObject.Update();
+        SyncAllMirroredColliderTypes();
 
         // Update all UI elements
         foreach (string colliderName in colliderNames)
@@ -550,31 +564,6 @@ namespace uk.novavoidhowl.dev.cvrfury.editor.components
       if (colliderProp == null)
         return;
 
-      // Add this check at the start of CreateColliderUI
-      if (mirrorPairs.ContainsKey(colliderName))
-      {
-        string pairedCollider = mirrorPairs[colliderName];
-        SerializedProperty thisProp = serializedObject.FindProperty(colliderName);
-        SerializedProperty pairedProp = serializedObject.FindProperty(pairedCollider);
-
-        SerializedProperty thisIsMirrored = thisProp.FindPropertyRelative("isMirrored");
-        SerializedProperty pairedIsMirrored = pairedProp.FindPropertyRelative("isMirrored");
-
-        // If both are mirrored, and this is the left side, unset this one's mirror
-        if (thisIsMirrored.boolValue && pairedIsMirrored.boolValue)
-        {
-          // Check if this is the left side (ends with 'L')
-          if (colliderName.EndsWith("L"))
-          {
-            thisIsMirrored.boolValue = false;
-            serializedObject.ApplyModifiedProperties();
-            CoreLogWarning(
-              $"Automatically unmarked {colliderDisplayNames[colliderName]} as mirrored to prevent mirror loop."
-            );
-          }
-        }
-      }
-
       string displayName = colliderDisplayNames.ContainsKey(colliderName)
         ? colliderDisplayNames[colliderName]
         : ObjectNames.NicifyVariableName(colliderName);
@@ -596,7 +585,7 @@ namespace uk.novavoidhowl.dev.cvrfury.editor.components
       Label statusLabel = new Label();
       statusLabel.AddToClassList("status-label");
       statusLabel.style.marginLeft = 10;
-      statusLabel.style.color = new StyleColor(new Color(1, 0.7f, 0));
+      statusLabel.style.color = WarningColor;
       headerContainer.Add(statusLabel);
       statusLabels[colliderName] = statusLabel;
 
@@ -841,10 +830,100 @@ namespace uk.novavoidhowl.dev.cvrfury.editor.components
           .Every(100); // Update every 100ms
       });
 
+      propertiesContainer.Add(CreateColliderTypesSection(colliderProp, stateProp));
+
       // Initial update of the UI based on current state
       UpdateColliderUI(colliderName);
       // Update status label initially
       UpdateStatusLabel(colliderName);
+    }
+
+    private VisualElement CreateColliderTypesSection(SerializedProperty colliderProp, SerializedProperty stateProp)
+    {
+      var section = new VisualElement();
+      section.style.marginTop = 6;
+
+      var heading = new Label("Collider Types")
+      {
+        tooltip = "A collider type must also be enabled in Avatar Configuration."
+      };
+      heading.style.unityFontStyleAndWeight = FontStyle.Bold;
+      section.Add(heading);
+
+      SerializedProperty excludedTargets = colliderProp.FindPropertyRelative(nameof(ColliderConfig.excludedTargets));
+      SerializedProperty pairedCollider = mirrorPairs.TryGetValue(colliderProp.name, out string pairedName)
+        ? serializedObject.FindProperty(pairedName)
+        : null;
+
+      void AddType(string label, ColliderTargets targetType, string settingName)
+      {
+        SerializedProperty avatarEnabled = avatarConfiguration?.FindProperty(settingName);
+        section.Add(CreateColliderTypeControl(label, targetType, excludedTargets, pairedCollider, avatarEnabled));
+      }
+
+      AddType(
+        "Dynamic Bone",
+        ColliderTargets.DynamicBone,
+        nameof(CVRFuryAvatarConfiguration.enableDynamicBoneColliders)
+      );
+      AddType("MagicaCloth 1", ColliderTargets.MagicaCloth1, nameof(CVRFuryAvatarConfiguration.enableMagica1Colliders));
+      AddType("MagicaCloth 2", ColliderTargets.MagicaCloth2, nameof(CVRFuryAvatarConfiguration.enableMagica2Colliders));
+
+      void UpdateVisibility(SerializedProperty state)
+      {
+        section.style.display =
+          state.intValue == (int)ColliderConfig.State.Disabled ? DisplayStyle.None : DisplayStyle.Flex;
+      }
+
+      UpdateVisibility(stateProp);
+      section.TrackPropertyValue(stateProp, UpdateVisibility);
+      return section;
+    }
+
+    private VisualElement CreateColliderTypeControl(
+      string label,
+      ColliderTargets targetType,
+      SerializedProperty excludedTargets,
+      SerializedProperty pairedCollider,
+      SerializedProperty avatarEnabled
+    )
+    {
+      var control = new VisualElement();
+      var toggle = new SwitchToggle(label);
+      var warning = new Label("Disabled in Avatar Configuration");
+      warning.style.color = WarningColor;
+      warning.style.whiteSpace = WhiteSpace.Normal;
+      control.Add(toggle);
+      control.Add(warning);
+
+      int targetBit = (int)targetType;
+
+      void UpdateWarning()
+      {
+        bool showWarning = toggle.value && (avatarEnabled == null || !avatarEnabled.boolValue);
+        warning.style.display = showWarning ? DisplayStyle.Flex : DisplayStyle.None;
+      }
+
+      void UpdateValue(SerializedProperty property)
+      {
+        toggle.SetValueWithoutNotify((property.intValue & targetBit) == 0);
+        UpdateWarning();
+      }
+
+      UpdateValue(excludedTargets);
+      toggle.TrackPropertyValue(excludedTargets, UpdateValue);
+      if (avatarEnabled != null)
+        warning.TrackPropertyValue(avatarEnabled, _ => UpdateWarning());
+      toggle.RegisterValueChangedCallback(evt =>
+      {
+        serializedObject.UpdateIfRequiredOrScript();
+        int current = excludedTargets.intValue;
+        excludedTargets.intValue = evt.newValue ? current & ~targetBit : current | targetBit;
+        CopyColliderTypesToMirror(excludedTargets, pairedCollider);
+        serializedObject.ApplyModifiedProperties();
+        UpdateWarning();
+      });
+      return control;
     }
 
     private void AutoAssignTransform(string colliderName)
@@ -893,6 +972,44 @@ namespace uk.novavoidhowl.dev.cvrfury.editor.components
       UpdateStatusLabel(colliderName);
     }
 
+    private void SyncAllMirroredColliderTypes()
+    {
+      foreach (var pair in mirrorPairs)
+      {
+        SerializedProperty destination = serializedObject.FindProperty(pair.Key);
+        if (!destination.FindPropertyRelative(nameof(ColliderConfig.isMirrored)).boolValue)
+          continue;
+
+        SerializedProperty source = serializedObject.FindProperty(pair.Value);
+        SerializedProperty sourceIsMirrored = source.FindPropertyRelative(nameof(ColliderConfig.isMirrored));
+        if (sourceIsMirrored.boolValue)
+        {
+          // Keep the left side as the source if a saved configuration mirrors both sides.
+          if (!pair.Value.EndsWith("L", StringComparison.Ordinal))
+            continue;
+
+          sourceIsMirrored.boolValue = false;
+          CoreLogWarning(
+            $"Automatically unmarked {colliderDisplayNames[pair.Value]} as mirrored to prevent mirror loop."
+          );
+        }
+
+        CopyColliderTypesToMirror(source.FindPropertyRelative(nameof(ColliderConfig.excludedTargets)), destination);
+      }
+
+      serializedObject.ApplyModifiedProperties();
+    }
+
+    private static void CopyColliderTypesToMirror(SerializedProperty sourceTypes, SerializedProperty destination)
+    {
+      if (destination == null || !destination.FindPropertyRelative(nameof(ColliderConfig.isMirrored)).boolValue)
+        return;
+
+      SerializedProperty destinationTypes = destination.FindPropertyRelative(nameof(ColliderConfig.excludedTargets));
+      if (destinationTypes.intValue != sourceTypes.intValue)
+        destinationTypes.intValue = sourceTypes.intValue;
+    }
+
     private void SyncMirroredProperties(string sourceColliderName, string targetColliderName)
     {
       SerializedProperty sourceProp = serializedObject.FindProperty(sourceColliderName);
@@ -902,6 +1019,8 @@ namespace uk.novavoidhowl.dev.cvrfury.editor.components
       SerializedProperty sourceState = sourceProp.FindPropertyRelative("state");
       SerializedProperty targetState = targetProp.FindPropertyRelative("state");
       targetState.enumValueIndex = sourceState.enumValueIndex;
+
+      CopyColliderTypesToMirror(sourceProp.FindPropertyRelative(nameof(ColliderConfig.excludedTargets)), targetProp);
 
       // Copy radius and height
       targetProp.FindPropertyRelative("radius").floatValue = sourceProp.FindPropertyRelative("radius").floatValue;
@@ -999,7 +1118,7 @@ namespace uk.novavoidhowl.dev.cvrfury.editor.components
       }
 
       statusLabels[colliderName].text = warnings.Count > 0 ? $"({string.Join(", ", warnings)})" : "";
-      statusLabels[colliderName].style.color = new StyleColor(new Color(1, 0.7f, 0)); // Warning orange color
+      statusLabels[colliderName].style.color = WarningColor;
     }
 
     private void ToggleShowColliders()

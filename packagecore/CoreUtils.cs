@@ -30,6 +30,18 @@ namespace uk.novavoidhowl.dev.cvrfury.packagecore
 
 #if UNITY_EDITOR
 
+    public static Type FindLoadedBehaviourType(string fullName)
+    {
+      foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+      {
+        Type type = assembly.GetType(fullName);
+        if (type != null && typeof(Behaviour).IsAssignableFrom(type))
+          return type;
+      }
+
+      return null;
+    }
+
     public static void CoreLog(object message)
     {
       Debug.Log($"[<color={Constants.APP_COLOUR}>{Constants.PROGRAM_DISPLAY_NAME}</color>] {message.ToString()}");

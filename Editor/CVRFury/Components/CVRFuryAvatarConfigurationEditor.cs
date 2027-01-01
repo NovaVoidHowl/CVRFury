@@ -6,6 +6,7 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
 using UnityEditor.UIElements;
+using uk.novavoidhowl.dev.cvrfury.compiled.vrccolliders;
 using uk.novavoidhowl.dev.cvrfury.runtime;
 using uk.novavoidhowl.dev.cvrfury.packagecore;
 using static uk.novavoidhowl.dev.cvrfury.packagecore.CoreUtils;
@@ -202,87 +203,84 @@ namespace uk.novavoidhowl.dev.cvrfury.editor.components
         collidersSection.AddToClassList("disabled-section");
       }
 
-      // Create the toggle for enableMagica1Colliders
-      var enableMagica1CollidersProperty = serializedObject.FindProperty("enableMagica1Colliders");
-      var enableMagica1CollidersToggle = new SwitchToggle("Magica 1 Colliders");
-      enableMagica1CollidersToggle.BindProperty(enableMagica1CollidersProperty);
+      // Query the shared converter without a source collider to check package availability for the avatar.
+      var availability = VRCPhysBoneColliderConversionActions.GetAvailability(null);
 
-      // Only register callback if section is enabled
-      if (!disableColliderSection)
-      {
-        enableMagica1CollidersToggle.RegisterValueChangedCallback(evt =>
-        {
-          enableMagica1CollidersProperty.boolValue = evt.newValue;
-          serializedObject.ApplyModifiedProperties();
-        });
-      }
-      else
-      {
-        // Make the toggle control itself disabled
-        enableMagica1CollidersToggle.SetEnabled(false);
-      }
-
-      collidersSection.Add(enableMagica1CollidersToggle);
-      switchToggles["enableMagica1Colliders"] = enableMagica1CollidersToggle;
-
-      // Create the toggle for enableMagica2Colliders
-      var enableMagica2CollidersProperty = serializedObject.FindProperty("enableMagica2Colliders");
-      var enableMagica2CollidersToggle = new SwitchToggle("Magica 2 Colliders");
-      enableMagica2CollidersToggle.BindProperty(enableMagica2CollidersProperty);
-
-      // Only register callback if section is enabled
-      if (!disableColliderSection)
-      {
-        enableMagica2CollidersToggle.RegisterValueChangedCallback(evt =>
-        {
-          enableMagica2CollidersProperty.boolValue = evt.newValue;
-          serializedObject.ApplyModifiedProperties();
-        });
-      }
-      else
-      {
-        // Make the toggle control itself disabled
-        enableMagica2CollidersToggle.SetEnabled(false);
-      }
-
-      collidersSection.Add(enableMagica2CollidersToggle);
-      switchToggles["enableMagica2Colliders"] = enableMagica2CollidersToggle;
-
-      // Create the toggle for enableDynamicBoneColliders
-      var enableDynamicBoneCollidersProperty = serializedObject.FindProperty("enableDynamicBoneColliders");
-      var enableDynamicBoneCollidersToggle = new SwitchToggle("Dynamic Bone Colliders");
-      enableDynamicBoneCollidersToggle.BindProperty(enableDynamicBoneCollidersProperty);
-
-      // Only register callback if section is enabled
-      if (!disableColliderSection)
-      {
-        enableDynamicBoneCollidersToggle.RegisterValueChangedCallback(evt =>
-        {
-          enableDynamicBoneCollidersProperty.boolValue = evt.newValue;
-          serializedObject.ApplyModifiedProperties();
-        });
-      }
-      else
-      {
-        // Make the toggle control itself disabled
-        enableDynamicBoneCollidersToggle.SetEnabled(false);
-      }
-
-      collidersSection.Add(enableDynamicBoneCollidersToggle);
-      switchToggles["enableDynamicBoneColliders"] = enableDynamicBoneCollidersToggle;
-
-      // if the section is disabled, turn off all the toggles
-      if (disableColliderSection)
-      {
-        enableMagica1CollidersToggle.SetValueWithoutNotify(false);
-        enableMagica2CollidersToggle.SetValueWithoutNotify(false);
-        enableDynamicBoneCollidersToggle.SetValueWithoutNotify(false);
-      }
+      AddColliderToggle(
+        collidersSection,
+        "Magica 1 Colliders",
+        nameof(CVRFuryAvatarConfiguration.enableMagica1Colliders),
+        disableColliderSection,
+        availability.CanConvertMagicaCloth1
+      );
+      AddColliderToggle(
+        collidersSection,
+        "Magica 2 Colliders",
+        nameof(CVRFuryAvatarConfiguration.enableMagica2Colliders),
+        disableColliderSection,
+        availability.CanConvertMagicaCloth2
+      );
+      AddColliderToggle(
+        collidersSection,
+        "Dynamic Bone Colliders",
+        nameof(CVRFuryAvatarConfiguration.enableDynamicBoneColliders),
+        disableColliderSection,
+        availability.CanConvertDynamicBone
+      );
 
       // Add the colliders section to the config options container
       configOptionsContainer.Add(collidersSection);
 
 #endregion // Colliders
+    }
+
+    private void AddColliderToggle(
+      VisualElement section,
+      string label,
+      string propertyName,
+      bool sectionDisabled,
+      bool packageAvailable
+    )
+    {
+      var property = serializedObject.FindProperty(propertyName);
+      var toggle = new SwitchToggle(label);
+      toggle.BindProperty(property);
+
+      if (sectionDisabled)
+      {
+        toggle.SetEnabled(false);
+        toggle.SetValueWithoutNotify(false);
+      }
+      else
+      {
+        toggle.RegisterValueChangedCallback(evt =>
+        {
+          property.boolValue = evt.newValue;
+          serializedObject.ApplyModifiedProperties();
+        });
+      }
+
+      if (packageAvailable)
+      {
+        section.Add(toggle);
+      }
+      else
+      {
+        var row = new VisualElement();
+        row.AddToClassList("collider-toggle-row");
+        row.Add(toggle);
+
+        var warning = new Label("Package unavailable")
+        {
+          pickingMode = PickingMode.Position,
+          tooltip = "This collider type will not be added to the avatar when built."
+        };
+        warning.AddToClassList("collider-package-warning");
+        row.Add(warning);
+        section.Add(row);
+      }
+
+      switchToggles[propertyName] = toggle;
     }
 
     // Update toggle states when undo/redo is performed
